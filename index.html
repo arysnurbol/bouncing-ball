@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bouncing Growing Ball Simulation</title>
+    <style>
+        body {
+            margin: 0;
+            display: flex;
+            flex-direction: row;
+            justify-content: center;
+            align-items: center;
+            gap: 20px;
+            height: 100vh;
+            background-color: #000000;
+            overflow: hidden;
+            font-family: sans-serif;
+            color: white;
+        }
+        .controls {
+            width: 350px;
+            background: #2f3640;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+        canvas {
+            background-color: #000000;
+            border-radius: 10px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            /* Scale down visually on desktop, but actual res is 720x1280 */
+            max-height: 90vh; 
+            width: auto;
+        }
+        button {
+            padding: 15px;
+            font-size: 16px;
+            font-weight: bold;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            transition: 0.2s;
+        }
+        #startBtn { background-color: #0be881; color: #1e272e; }
+        #startBtn:hover { background-color: #05c46b; }
+        #stopBtn { background-color: #ff3f34; color: white; display: none; }
+        #stopBtn:hover { background-color: #ff5e57; }
+        
+        .metadata { font-size: 13px; color: #d2dae2; }
+        .metadata strong { color: white; }
+        textarea {
+            width: 100%;
+            height: 80px;
+            background: #1e272e;
+            color: #d2dae2;
+            border: 1px solid #718093;
+            border-radius: 5px;
+            resize: none;
+            padding: 5px;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 720x1280 is a standard 9:16 resolution for YouTube Shorts -->
+    <canvas id="simCanvas" width="720" height="1280"></canvas>
+
+    <div class="controls">
+        <h2>YT Shorts Generator</h2>
+        <button id="startBtn">Start & Record (Max 1 Min)</button>
+        <button id="stopBtn">Stop & Download Video</button>
+        
+        <div class="metadata">
+            <p><strong>Title:</strong> <br>Satisfying Bouncing Ball Experiment 🔴 #shorts</p>
+            <p><strong>Description:</strong> <br>
+                <textarea readonly>Watch this satisfying physics simulation where a bouncing ball grows and changes color on every hit until it takes up the whole screen! Sound on for ASMR vibes. 🔊&#10;&#10;#physics #simulation #satisfying #asmr #coding #bouncingball #animation</textarea>
+            </p>
+            <p><strong>Tags:</strong> <br>satisfying, bouncing ball, physics simulation, asmr, satisfying video, code art</p>
+        </div>
+    </div>
+
+    <script>
+        // --- Audio Setup ---
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        const audioCtx = new AudioContext();
+        const audioDest = audioCtx.createMediaStreamDestination(); // Used to capture audio for the video
+
+        function playBounceSound(radius) {
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+
+            const oscillator = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+
+            // Calculate frequency based on size: smaller ball = higher pitch
+            const sizeRatio = Math.min(radius / outerRadius, 1);
+            const startFreq = 800 - (sizeRatio * 700); // 800Hz down to 100Hz
+
+            oscillator.type = 'sine';
+            oscillator.frequency.setValueAtTime(startFreq, audioCtx.currentTime); 
+            oscillator.frequency.exponentialRampToValueAtTime(startFreq / 6, audioCtx.currentTime + 0.1); 
+
+            gainNode.gain.setValueAtTime(0.5, audioCtx.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.1);
+
+            oscillator.connect(gainNode);
+            // gainNode.connect(audioCtx.destination); // Mute speakers, sound only goes to recording
+            gainNode.connect(audioDest); // Route audio to our recording stream as well
+            
+            oscillator.start();
+            oscillator.stop(audioCtx.currentTime + 0.1); 
+        }
+
+        // --- Canvas Setup ---
+        const canvas = document.getElementById('simCanvas');
+        const ctx = canvas.getContext('2d');
+
+        const centerX = canvas.width / 2;
+        const centerY = canvas.height / 2;
+        const outerRadius = 340; // Adjusted for the 720px width
+
+        function drawBoundary() {
+            ctx.beginPath();
+            ctx.arc(centerX, centerY, outerRadius, 0, Math.PI * 2);
+            ctx.strokeStyle = '#d2dae2';
+            ctx.lineWidth = 4;
+            ctx.stroke();
+        }
+
+        let ball = {
+            x: centerX,
+            y: centerY - 150,
+            prevX: centerX,
+            prevY: centerY - 150,
+            vx: 8,         
+            vy: 0,         
+            radius: 10,    
+            growth: 4,     
+            gravity: 0.3,  
+            restitution: 0.99,
+            color: '#ff3f34'
+        };
+        let isRunning = false;
+
+        function update() {
+            ball.prevX = ball.x;
+            ball.prevY = ball.y;
+
+            ball.vy += ball.gravity;
+
+            ball.x += ball.vx;
+            ball.y += ball.vy;
+
+            let dx = ball.x - centerX;
+            let dy = ball.y - centerY;
+            let distance = Math.sqrt(dx * dx + dy * dy);
+
+            // Collision Detection
+            if (distance + ball.radius >= outerRadius) {
+                
+                // Play the sound effect
+                playBounceSound(ball.radius);
+
+                // Change the color to a random hue
+                ball.color = `hsl(${Math.random() * 360}, 100%, 60%)`;
+
+                if (ball.radius < outerRadius) {
+                    ball.radius += ball.growth;
+                    
+                    if (ball.radius >= outerRadius) {
+                        // Reset the ball to its starting state
+                        ball.x = centerX;
+                        ball.y = centerY - 150;
+                        ball.vx = 8;
+                        ball.vy = 0;
+                        ball.radius = 10;
+                        ball.color = '#ff3f34';
+                        ctx.fillStyle = '#000000';
+                        ctx.fillRect(0, 0, canvas.width, canvas.height);
+                        drawBoundary();
+                        return; // Skip the rest of the collision logic this frame
+                    }
+                }
+
+                let nx = dx / distance;
+                let ny = dy / distance;
+
+                ball.x = centerX + nx * (outerRadius - ball.radius);
+                ball.y = centerY + ny * (outerRadius - ball.radius);
+
+                let dotProduct = ball.vx * nx + ball.vy * ny;
+                
+                ball.vx = (ball.vx - 2 * dotProduct * nx) * ball.restitution;
+                ball.vy = (ball.vy - 2 * dotProduct * ny) * ball.restitution;
+            }
+        }
+
+        function draw() {
+            // Instead of clearing, we draw a line from the previous position to the current one.
+            ctx.beginPath();
+            ctx.moveTo(ball.prevX, ball.prevY);
+            ctx.lineTo(ball.x, ball.y);
+            ctx.strokeStyle = ball.color;
+            ctx.lineWidth = ball.radius * 2;
+            ctx.lineCap = 'round';
+            ctx.stroke();
+        }
+
+        function loop() {
+            if (!isRunning) return;
+            update();
+            draw();
+            requestAnimationFrame(loop);
+        }
+
+        // --- Recording Setup ---
+        let mediaRecorder;
+        let recordedChunks = [];
+        const startBtn = document.getElementById('startBtn');
+        const stopBtn = document.getElementById('stopBtn');
+        let recordingTimeout;
+
+        startBtn.addEventListener('click', () => {
+            // Initialize and resume audio context on click
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+
+            // Prepare the canvas for drawing
+            ctx.fillStyle = '#000000';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            drawBoundary();
+
+
+            // Combine Canvas Video Stream (60fps) + Web Audio API Stream
+            const canvasStream = canvas.captureStream(60);
+            const combinedStream = new MediaStream([
+                ...canvasStream.getTracks(),
+                ...audioDest.stream.getTracks()
+            ]);
+
+            mediaRecorder = new MediaRecorder(combinedStream, { mimeType: 'video/webm' });
+            
+            mediaRecorder.ondataavailable = (e) => {
+                if (e.data.size > 0) recordedChunks.push(e.data);
+            };
+
+            mediaRecorder.onstop = () => {
+                const blob = new Blob(recordedChunks, { type: 'video/webm' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.style.display = 'none';
+                a.href = url;
+                a.download = 'bouncing-ball-short.webm';
+                document.body.appendChild(a);
+                a.click();
+                window.URL.revokeObjectURL(url);
+                
+                startBtn.style.display = 'block';
+                stopBtn.style.display = 'none';
+                recordedChunks = [];
+            };
+
+            mediaRecorder.start();
+            startBtn.style.display = 'none';
+            stopBtn.style.display = 'block';
+            
+            // Force stop after 59.5 seconds to ensure it stays a Short (< 60s)
+            recordingTimeout = setTimeout(() => {
+                if (mediaRecorder.state === 'recording') stopBtn.click();
+            }, 59500);
+
+            // Start the simulation loop
+            if (!isRunning) {
+                isRunning = true;
+                loop();
+            }
+        });
+
+        stopBtn.addEventListener('click', () => {
+            if (mediaRecorder.state === 'recording') {
+                mediaRecorder.stop();
+                clearTimeout(recordingTimeout);
+                isRunning = false;
+            }
+        });
+    </script>
+</body>
+</html>
